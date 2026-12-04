@@ -40,6 +40,7 @@
     label:has(input:checked) { border-color: #2d5a3d; background: #edf4ef; }
     label:has(input:disabled) { cursor: default; }
     label:has(input:disabled:not(:checked)) { color: #59564e; background: #f7f6f2; }
+    .rank-badge { margin-inline-start: auto; color: #2d5a3d; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
     input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: #2d5a3d; }
     .footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.25rem; }
     output { color: #59564e; }
@@ -65,7 +66,7 @@
   <main>
     <header>
       <h1>팀 투표</h1>
-      <p>투표할 팀을 최대 2팀 선택해 주세요. 제출한 뒤에도 선택을 바꿀 수 있습니다.</p>
+      <p>서로 다른 팀을 원하는 순서대로 최대 3팀 선택해 주세요. 첫 번째 팀은 3점, 두 번째 팀은 2점, 세 번째 팀은 1점을 받습니다.</p>
     </header>
 
     <form id="ballot-form">
@@ -75,7 +76,7 @@
       </fieldset>
 
       <div class="footer">
-        <output id="selection-count" aria-live="polite">0 / 2팀 선택</output>
+        <output id="selection-count" aria-live="polite">0 / 3팀 선택</output>
         <button id="submit" type="submit" disabled>투표 제출</button>
         <button id="revote" type="button" hidden>재투표하기</button>
         <button id="retry" type="button" hidden>다시 연결</button>
@@ -102,8 +103,9 @@
       ["ma", "마 팀"], ["ba", "바 팀"], ["sa", "사 팀"], ["a", "아 팀"],
       ["ja", "자 팀"], ["cha", "차 팀"]
     ]);
-    const maxSelections = 2;
-    const votePath = "anonymousTeamVote/v1";
+    const rankFields = ["first", "second", "third"];
+    const maxSelections = rankFields.length;
+    const votePath = "anonymousTeamVote/v2";
     const ballotsPath = votePath + "/ballots";
     const roundPath = votePath + "/control/round";
     const sdkBase = "https://www.gstatic.com/firebasejs/10.12.0/";
@@ -122,6 +124,7 @@
     let stopRound;
     let roundLoad = 0;
     let activeRound;
+    let selection = [];
     let savedBallot = null;
     let editing = true;
     let pending = false;
@@ -131,27 +134,31 @@
       input.type = "checkbox";
       input.value = id;
 
-      const label = document.createElement("label");
-      label.append(input, labelText);
-      teamList.append(label);
-      inputs.set(id, input);
-    }
+      const badge = document.createElement("span");
+      badge.className = "rank-badge";
+      badge.hidden = true;
 
-    function selectedTeams() {
-      return [...inputs].filter(([, input]) => input.checked).map(([id]) => id);
+      const label = document.createElement("label");
+      label.append(input, labelText, badge);
+      teamList.append(label);
+      inputs.set(id, { input, badge });
     }
 
     function updateControls() {
-      const selection = selectedTeams();
       const locked = !connection || pending || !editing;
       choices.disabled = locked;
       submit.disabled = locked || selection.length === 0 || selection.length > maxSelections;
       submit.hidden = !editing;
       revote.hidden = !savedBallot || editing;
+      revote.disabled = !connection || pending;
       count.value = selection.length + " / " + maxSelections + "팀 선택";
 
-      for (const [id, input] of inputs) {
-        input.disabled = selection.length >= maxSelections && !selection.includes(id);
+      for (const [id, { input, badge }] of inputs) {
+        const position = selection.indexOf(id);
+        input.checked = position !== -1;
+        input.disabled = selection.length >= maxSelections && position === -1;
+        badge.hidden = position === -1;
+        badge.textContent = position === -1 ? "" : (position + 1) + "위 · " + (maxSelections - position) + "점";
       }
     }
 
@@ -161,11 +168,11 @@
     }
 
     function showBallot(ballot, message = "투표가 완료됐습니다.", error = false) {
-      const picks = [ballot.first, ballot.second].filter(id => teams.has(id));
-      for (const [id, input] of inputs) input.checked = picks.includes(id);
+      selection = rankFields.map(rank => ballot[rank]).filter(id => teams.has(id));
       savedBallot = ballot;
       editing = false;
-      showStatus(message + " 선택한 팀  " + picks.map(id => teams.get(id)).join(", "), error);
+      const ranks = selection.map((id, index) => (index + 1) + "위 " + teams.get(id));
+      showStatus(message + " " + ranks.join(", "), error);
       updateControls();
     }
 
@@ -203,7 +210,7 @@
           pending = false;
           savedBallot = null;
           editing = true;
-          for (const input of inputs.values()) input.checked = false;
+          selection = [];
           updateControls();
           showStatus("투표 상태를 불러오는 중입니다.");
 
@@ -238,28 +245,37 @@
       updateControls();
     }
 
-    choices.addEventListener("change", updateControls);
+    choices.addEventListener("change", event => {
+      const input = event.target;
+      if (!connection || pending || !editing || inputs.get(input.value)?.input !== input) return;
+
+      if (!input.checked) {
+        selection = selection.filter(id => id !== input.value);
+      } else if (selection.length < maxSelections && !selection.includes(input.value)) {
+        selection.push(input.value);
+      }
+      updateControls();
+    });
     retry.addEventListener("click", connect);
     revote.addEventListener("click", () => {
       if (!connection || pending || !savedBallot) return;
       editing = true;
       showStatus("새로 제출하면 이전 선택이 바뀝니다.");
       updateControls();
-      [...inputs.values()].find(input => input.checked)?.focus();
+      inputs.get(selection[0])?.input.focus();
     });
 
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (!connection || pending || !editing) return;
-      const [first, second, extra] = selectedTeams();
-      if (!first || extra) return;
+      if (selection.length === 0 || selection.length > maxSelections) return;
 
       pending = true;
       updateControls();
       showStatus("투표를 제출하는 중입니다.");
 
       const session = connection;
-      const ballot = second ? { first, second } : { first };
+      const ballot = Object.fromEntries(selection.map((id, index) => [rankFields[index], id]));
       if (session.round !== null) ballot.round = session.round;
       try {
         const result = await session.runTransaction(
@@ -279,7 +295,7 @@
         if (connection !== session) return;
         if (existing?.exists()) {
           const stored = existing.val();
-          const matches = stored.first === ballot.first && stored.second === ballot.second;
+          const matches = [...rankFields, "round"].every(field => stored[field] === ballot[field]);
           if (matches) {
             showBallot(stored);
           } else {
