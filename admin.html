@@ -29,7 +29,7 @@
     tbody tr:last-child :is(th, td) { border-bottom: 0; }
     #leaders { padding: 0.75rem; margin: 0 0 0.8rem; border-inline-start: 4px solid #2d5a3d; background: #edf4ef; font-weight: 700; }
     #vote-chart { list-style: none; margin: 0 0 1.5rem; padding: 0; display: grid; gap: 0.45rem; }
-    .chart-row { display: grid; grid-template-columns: minmax(3rem, auto) minmax(0, 1fr) 3rem; align-items: center; gap: 0.65rem; }
+    .chart-row { display: grid; grid-template-columns: minmax(3rem, auto) minmax(0, 1fr) minmax(3rem, max-content); align-items: center; gap: 0.65rem; }
     .chart-track { height: 0.7rem; background: #eeece6; border-radius: 1rem; overflow: hidden; }
     .chart-fill { height: 100%; background: #75928a; }
     .chart-row[data-leading="true"] .chart-fill { background: #2d5a3d; }
@@ -151,13 +151,13 @@
       <dl>
         <div><dt>팀 수</dt><dd id="team-count"></dd></div>
         <div><dt>제출된 투표지</dt><dd id="ballot-count"></dd></div>
-        <div><dt>총 득표수</dt><dd id="selection-count"></dd></div>
+        <div><dt>총 부여 점수</dt><dd id="total-points"></dd></div>
       </dl>
       <p id="leaders" aria-live="polite"></p>
-      <ul id="vote-chart" aria-label="팀별 득표수 그래프"></ul>
+      <ul id="vote-chart" aria-label="팀별 총점 그래프"></ul>
       <table>
-        <caption>팀별 실시간 득표수</caption>
-        <thead><tr><th scope="col">팀명</th><th scope="col">득표수</th></tr></thead>
+        <caption>팀별 실시간 점수</caption>
+        <thead><tr><th scope="col">팀명</th><th scope="col">총점</th></tr></thead>
         <tbody id="tally"></tbody>
       </table>
     </section>
@@ -169,7 +169,7 @@
     <div class="stage">
       <h2 id="ceremony-title">🏆 투표 결과 발표 🏆</h2>
       <p id="announcer" aria-live="assertive"></p>
-      <ol id="race" aria-label="팀별 개표"></ol>
+      <ol id="race" aria-label="팀별 점수"></ol>
       <p id="ceremony-note"></p>
       <div class="ceremony-actions">
         <button id="sound-toggle" type="button" aria-pressed="true">🔊 소리 켜짐</button>
@@ -196,7 +196,8 @@
       ["ja", "자 팀"], ["cha", "차 팀"]
     ]);
 
-    const votePath = "anonymousTeamVote/v1";
+    const votePath = "anonymousTeamVote/v2";
+    const rankPoints = [["first", 3], ["second", 2], ["third", 1]];
     const ballotsPath = votePath + "/ballots";
     const roundPath = votePath + "/control/round";
     const sdk = "https://www.gstatic.com/firebasejs/10.12.0/";
@@ -211,7 +212,7 @@
     const dashboard = document.querySelector("#dashboard");
     const teamCount = document.querySelector("#team-count");
     const ballotCount = document.querySelector("#ballot-count");
-    const selectionCount = document.querySelector("#selection-count");
+    const totalPoints = document.querySelector("#total-points");
     const tally = document.querySelector("#tally");
     const leaders = document.querySelector("#leaders");
     const chart = document.querySelector("#vote-chart");
@@ -264,7 +265,7 @@
       turnout.textContent = "";
       teamCount.textContent = "";
       ballotCount.textContent = "";
-      selectionCount.textContent = "";
+      totalPoints.textContent = "";
       tally.replaceChildren();
       chart.replaceChildren();
       leaders.textContent = "";
@@ -275,14 +276,18 @@
     function render(snapshot) {
       const counts = new Map([...teams.keys()].map(id => [id, 0]));
       let ballots = 0;
-      let selections = 0;
+      let points = 0;
       snapshot.forEach(child => {
         const vote = child.val();
-        const picks = new Set([vote?.first, vote?.second].filter(id => teams.has(id)));
-        if (!picks.size) return;
-        ballots += 1;
-        selections += picks.size;
-        for (const id of picks) counts.set(id, counts.get(id) + 1);
+        const seen = new Set();
+        for (const [rank, weight] of rankPoints) {
+          const id = vote?.[rank];
+          if (!teams.has(id) || seen.has(id)) break;
+          seen.add(id);
+          counts.set(id, counts.get(id) + weight);
+          points += weight;
+        }
+        if (seen.size) ballots += 1;
       });
 
       const ranked = [...teams].sort(([first], [second]) => counts.get(second) - counts.get(first));
@@ -290,7 +295,7 @@
       const winners = high ? ranked.filter(([id]) => counts.get(id) === high) : [];
       leaders.textContent = high
         ? (winners.length === 1 ? "현재 1위  " : "공동 1위  ")
-          + winners.map(([, name]) => name).join(", ") + " · " + number.format(high) + "표"
+          + winners.map(([, name]) => name).join(", ") + " · " + number.format(high) + "점"
         : "아직 제출된 투표가 없습니다.";
 
       chart.replaceChildren(...ranked.map(([id, name]) => {
@@ -309,14 +314,14 @@
         fill.style.width = (high ? 100 * votes / high : 0) + "%";
         const value = document.createElement("span");
         value.className = "chart-value";
-        value.textContent = number.format(votes) + "표";
+        value.textContent = number.format(votes) + "점";
         track.append(fill);
         item.append(label, track, value);
         return item;
       }));
 
       const rows = [];
-      for (const [id, name] of teams) {
+      for (const [id, name] of ranked) {
         const row = document.createElement("tr");
         const label = document.createElement("th");
         label.scope = "row";
@@ -329,8 +334,8 @@
       tally.replaceChildren(...rows);
       teamCount.textContent = number.format(teams.size);
       ballotCount.textContent = number.format(ballots);
-      selectionCount.textContent = number.format(selections);
-      latestResults = { counts, ballots, selections };
+      totalPoints.textContent = number.format(points);
+      latestResults = { counts, ballots, points };
       const people = document.createElement("strong");
       people.textContent = number.format(ballots);
       turnout.replaceChildren("지금까지 ", people, "명이 투표했습니다.");
@@ -451,7 +456,7 @@
         medal.setAttribute("aria-hidden", "true");
         const count = document.createElement("span");
         count.className = "lane-count";
-        count.textContent = "0";
+        count.textContent = "0점";
         head.append(medal, count);
         area.append(bar, head);
         track.append(area);
@@ -460,7 +465,7 @@
           ...entry, element, head, medal,
           set(level, max) {
             element.style.setProperty("--level", String(level / max));
-            count.textContent = number.format(level);
+            count.textContent = number.format(level) + "점";
           }
         };
       });
@@ -637,17 +642,21 @@
       burst(box.left + box.width / 2, box.top + box.height / 3, amount, power);
     }
 
-    // --- 개표: 모든 막대가 0표부터 1표씩 올라가고, 득표수에 닿은 막대는 멈춘다.
-    //     낮은 표의 막대가 먼저 멈추므로 3위 → 2위 → 1위 순서로 확정된다. 동점은 같은 순위.
+    // 각 팀의 총점에 도달하면 막대가 멈춘다. 동점은 같은 순위로 발표한다.
     async function runCeremony() {
       if (!latestResults?.ballots) return;
       const run = ++ceremonyRun;
       const still = () => run === ceremonyRun && ceremony.open;
-      const entries = [...teams].map(([id, name]) => ({ name, votes: latestResults.counts.get(id) }));
+      const results = latestResults;
+      const entries = [...teams].map(([id, name]) => ({ name, votes: results.counts.get(id) }));
       const max = Math.max(...entries.map(entry => entry.votes));
       const rankOf = votes => 1 + entries.filter(entry => entry.votes > votes).length;
       const lanes = buildRace(entries);
-      const baseStep = Math.min(650, Math.max(110, 7000 / max));
+      const increment = Math.ceil(max / 60);
+      const levels = new Set(entries.map(entry => entry.votes).filter(votes => votes > 0));
+      for (let level = increment; level < max; level += increment) levels.add(level);
+      const frames = [...levels].sort((a, b) => a - b);
+      const baseStep = Math.min(650, Math.max(110, 7000 / frames.length));
       let finalStep = 0;
 
       stopConfetti();
@@ -666,7 +675,7 @@
       announcer.textContent = "개표 중…";
       lanes.filter(lane => lane.votes === 0).forEach(lane => lane.element.classList.add("done"));
 
-      for (let level = 1; level <= max; level += 1) {
+      for (const [index, level] of frames.entries()) {
         const rising = lanes.filter(lane => lane.votes >= level);
         const onlyLeadersLeft = rising.every(lane => lane.votes === max);
         if (!finalStep && onlyLeadersLeft && lanes.some(lane => lane.votes > 0 && lane.votes < max)) {
@@ -674,7 +683,7 @@
           announcer.classList.add("rolling");
           await wait(900);
           if (!still()) return;
-          const remaining = max - level + 1;
+          const remaining = frames.length - index;
           finalStep = Math.min(700, Math.max(baseStep, 2400 / remaining));
           playDrumroll((remaining * finalStep) / 1000 + 0.2);
         }
@@ -716,8 +725,8 @@
         }
       }
 
-      ceremonyNote.textContent = "제출된 투표지 " + number.format(latestResults.ballots)
-        + "장 · 총 " + number.format(latestResults.selections) + "표";
+      ceremonyNote.textContent = "제출된 투표지 " + number.format(results.ballots)
+        + "장 · 총 " + number.format(results.points) + "점";
       replay.disabled = false;
     }
 
