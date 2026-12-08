@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>팀 투표</title>
+  <title>나가수 경연 투표</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
@@ -40,6 +40,10 @@
     label:has(input:checked) { border-color: #2d5a3d; background: #edf4ef; }
     label:has(input:disabled) { cursor: default; }
     label:has(input:disabled:not(:checked)) { color: #59564e; background: #f7f6f2; }
+    .contestant { display: grid; min-width: 0; gap: 0.1rem; }
+    .contestant-song { color: #59564e; font-size: 0.85rem; overflow-wrap: anywhere; }
+    #teams input { flex-shrink: 0; }
+    @media (max-width: 560px) { #teams { grid-template-columns: minmax(0, 1fr); } }
     .rank-badge { margin-inline-start: auto; color: #2d5a3d; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
     input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: #2d5a3d; }
     .footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.25rem; }
@@ -65,18 +69,18 @@
 <body>
   <main>
     <header>
-      <h1>팀 투표</h1>
-      <p>서로 다른 팀을 원하는 순서대로 최대 3팀 선택해 주세요. 첫 번째 팀은 3점, 두 번째 팀은 2점, 세 번째 팀은 1점을 받습니다.</p>
+      <h1>나가수 경연</h1>
+      <p>참가자를 원하는 순서대로 최대 3명 선택해 주세요. 1위는 3점, 2위는 2점, 3위는 1점입니다.</p>
     </header>
 
     <form id="ballot-form">
       <fieldset id="choices" disabled>
-        <legend>팀 선택</legend>
+        <legend>참가자 선택</legend>
         <div id="teams"></div>
       </fieldset>
 
       <div class="footer">
-        <output id="selection-count" aria-live="polite">0 / 3팀 선택</output>
+        <output id="selection-count" aria-live="polite">0 / 3명 선택</output>
         <button id="submit" type="submit" disabled>투표 제출</button>
         <button id="revote" type="button" hidden>재투표하기</button>
         <button id="retry" type="button" hidden>다시 연결</button>
@@ -98,14 +102,24 @@
       measurementId: "G-93GXDH57XT"
     };
 
-    const teams = new Map([
-      ["ga", "가 팀"], ["na", "나 팀"], ["da", "다 팀"], ["ra", "라 팀"],
-      ["ma", "마 팀"], ["ba", "바 팀"], ["sa", "사 팀"], ["a", "아 팀"],
-      ["ja", "자 팀"], ["cha", "차 팀"]
-    ]);
+    const contestants = [
+      ["singer01", "황주성", "이 산하에"],
+      ["singer02", "홍사훈", "거꾸로 강을 거슬러 오르는 저 힘찬 연어들처럼"],
+      ["singer03", "양종윤", "진도아리랑"],
+      ["singer04", "김신자", "포이즌"],
+      ["singer05", "이승환", "너에게, 김광석"],
+      ["singer06", "장종경", "세상 모르고 살았노라"],
+      ["singer07", "이안라", "열정"],
+      ["singer08", "복면가왕", "???"],
+      ["singer09", "신진욱", "Music of the night"],
+      ["singer10", "송화성", "널 사랑하겠어"],
+      ["singer11", "남경우", "테스형"],
+      ["singer12", "최육식", "낭만에 대하여"]
+    ];
+    const teams = new Map(contestants.map(([id, name]) => [id, name]));
     const rankFields = ["first", "second", "third"];
     const maxSelections = rankFields.length;
-    const votePath = "anonymousTeamVote/v2";
+    const votePath = "anonymousTeamVote/v3";
     const ballotsPath = votePath + "/ballots";
     const roundPath = votePath + "/control/round";
     const sdkBase = "https://www.gstatic.com/firebasejs/10.12.0/";
@@ -129,7 +143,7 @@
     let editing = true;
     let pending = false;
 
-    for (const [id, labelText] of teams) {
+    for (const [id, name, song] of contestants) {
       const input = document.createElement("input");
       input.type = "checkbox";
       input.value = id;
@@ -139,7 +153,15 @@
       badge.hidden = true;
 
       const label = document.createElement("label");
-      label.append(input, labelText, badge);
+      const contestant = document.createElement("span");
+      contestant.className = "contestant";
+      const singer = document.createElement("strong");
+      singer.textContent = name;
+      const songTitle = document.createElement("span");
+      songTitle.className = "contestant-song";
+      songTitle.textContent = song;
+      contestant.append(singer, songTitle);
+      label.append(input, contestant, badge);
       teamList.append(label);
       inputs.set(id, { input, badge });
     }
@@ -151,7 +173,7 @@
       submit.hidden = !editing;
       revote.hidden = !savedBallot || editing;
       revote.disabled = !connection || pending;
-      count.value = selection.length + " / " + maxSelections + "팀 선택";
+      count.value = selection.length + " / " + maxSelections + "명 선택";
 
       for (const [id, { input, badge }] of inputs) {
         const position = selection.indexOf(id);
@@ -221,7 +243,7 @@
             if (snapshot.exists()) {
               showBallot(snapshot.val());
             } else {
-              showStatus(newRound ? "투표가 초기화됐습니다. 팀을 선택해 주세요." : "");
+              showStatus(newRound ? "투표가 초기화됐습니다. 참가자를 선택해 주세요." : "");
               updateControls();
             }
           } catch {
