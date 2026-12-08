@@ -42,6 +42,7 @@
     label:has(input:disabled:not(:checked)) { color: #59564e; background: #f7f6f2; }
     .contestant { display: grid; min-width: 0; gap: 0.1rem; }
     .contestant-song { color: #59564e; font-size: 0.85rem; overflow-wrap: anywhere; }
+    #teams label:has(input[value="singer02"]) { min-block-size: 6.5rem; padding-block: 0.9rem; }
     #teams input { flex-shrink: 0; }
     @media (max-width: 560px) { #teams { grid-template-columns: minmax(0, 1fr); } }
     .rank-badge { margin-inline-start: auto; color: #2d5a3d; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
