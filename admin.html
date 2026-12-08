@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>팀 투표 관리자</title>
+  <title>나가수 경연 관리자</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; padding: clamp(1rem, 5vw, 3rem); background: #f5f4f0; color: #1a1917; font: 1rem/1.55 system-ui, sans-serif; }
@@ -26,10 +26,12 @@
     caption { padding: 0 0 0.55rem; text-align: left; font-weight: 700; }
     th, td { padding: 0.45rem 0.3rem; border-bottom: 1px solid #e2e0d8; text-align: left; }
     th:last-child, td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody th { white-space: nowrap; }
+    tbody td:first-of-type { overflow-wrap: anywhere; }
     tbody tr:last-child :is(th, td) { border-bottom: 0; }
     #leaders { padding: 0.75rem; margin: 0 0 0.8rem; border-inline-start: 4px solid #2d5a3d; background: #edf4ef; font-weight: 700; }
     #vote-chart { list-style: none; margin: 0 0 1.5rem; padding: 0; display: grid; gap: 0.45rem; }
-    .chart-row { display: grid; grid-template-columns: minmax(3rem, auto) minmax(0, 1fr) minmax(3rem, max-content); align-items: center; gap: 0.65rem; }
+    .chart-row { display: grid; grid-template-columns: minmax(4.2rem, auto) minmax(0, 1fr) minmax(3rem, max-content); align-items: center; gap: 0.65rem; }
     .chart-track { height: 0.7rem; background: #eeece6; border-radius: 1rem; overflow: hidden; }
     .chart-fill { height: 100%; background: #75928a; }
     .chart-row[data-leading="true"] .chart-fill { background: #2d5a3d; }
@@ -122,7 +124,7 @@
 <body>
   <main>
     <header>
-      <h1>팀 투표 관리자</h1>
+      <h1>나가수 경연 관리자</h1>
       <button id="reset" type="button" hidden>투표 초기화</button>
     </header>
     <section id="notice" class="card">
@@ -149,15 +151,15 @@
     </section>
     <section id="dashboard" class="card" aria-label="투표 집계" hidden>
       <dl>
-        <div><dt>팀 수</dt><dd id="team-count"></dd></div>
+        <div><dt>참가자 수</dt><dd id="team-count"></dd></div>
         <div><dt>제출된 투표지</dt><dd id="ballot-count"></dd></div>
         <div><dt>총 부여 점수</dt><dd id="total-points"></dd></div>
       </dl>
       <p id="leaders" aria-live="polite"></p>
-      <ul id="vote-chart" aria-label="팀별 총점 그래프"></ul>
+      <ul id="vote-chart" aria-label="참가자별 총점 그래프"></ul>
       <table>
-        <caption>팀별 실시간 점수</caption>
-        <thead><tr><th scope="col">팀명</th><th scope="col">총점</th></tr></thead>
+        <caption>참가자별 실시간 점수</caption>
+        <thead><tr><th scope="col">참가자</th><th scope="col">곡명</th><th scope="col">총점</th></tr></thead>
         <tbody id="tally"></tbody>
       </table>
     </section>
@@ -169,7 +171,7 @@
     <div class="stage">
       <h2 id="ceremony-title">🏆 투표 결과 발표 🏆</h2>
       <p id="announcer" aria-live="assertive"></p>
-      <ol id="race" aria-label="팀별 점수"></ol>
+      <ol id="race" aria-label="참가자별 점수"></ol>
       <p id="ceremony-note"></p>
       <div class="ceremony-actions">
         <button id="sound-toggle" type="button" aria-pressed="true">🔊 소리 켜짐</button>
@@ -190,13 +192,24 @@
       appId: "1:638362284614:web:3285e18d3349f5e0fc1047",
       measurementId: "G-93GXDH57XT"
     };
-    const teams = new Map([
-      ["ga", "가 팀"], ["na", "나 팀"], ["da", "다 팀"], ["ra", "라 팀"],
-      ["ma", "마 팀"], ["ba", "바 팀"], ["sa", "사 팀"], ["a", "아 팀"],
-      ["ja", "자 팀"], ["cha", "차 팀"]
-    ]);
+    const contestants = [
+      ["singer01", "황주성", "이 산하에"],
+      ["singer02", "홍사훈", "거꾸로 강을 거슬러 오르는 저 힘찬 연어들처럼"],
+      ["singer03", "양종윤", "진도아리랑"],
+      ["singer04", "김신자", "포이즌"],
+      ["singer05", "이승환", "너에게, 김광석"],
+      ["singer06", "장종경", "세상 모르고 살았노라"],
+      ["singer07", "이안라", "열정"],
+      ["singer08", "복면가왕", "???"],
+      ["singer09", "신진욱", "Music of the night"],
+      ["singer10", "송화성", "널 사랑하겠어"],
+      ["singer11", "남경우", "테스형"],
+      ["singer12", "최육식", "낭만에 대하여"]
+    ];
+    const teams = new Map(contestants.map(([id, name]) => [id, name]));
 
-    const votePath = "anonymousTeamVote/v2";
+    const votePath = "anonymousTeamVote/v3";
+    const songs = new Map(contestants.map(([id, , song]) => [id, song]));
     const rankPoints = [["first", 3], ["second", 2], ["third", 1]];
     const ballotsPath = votePath + "/ballots";
     const roundPath = votePath + "/control/round";
@@ -328,7 +341,9 @@
         label.textContent = name;
         const votes = document.createElement("td");
         votes.textContent = number.format(counts.get(id));
-        row.append(label, votes);
+        const song = document.createElement("td");
+        song.textContent = songs.get(id);
+        row.append(label, song, votes);
         rows.push(row);
       }
       tally.replaceChildren(...rows);
@@ -435,7 +450,7 @@
     let ceremonyRun = 0;
     let soundOn = true;
 
-    // 팀 순서(가~차)대로 막대를 세워 두고, 순위가 미리 드러나지 않게 한다.
+    // 참가자 순서대로 막대를 세워 두고, 순위가 미리 드러나지 않게 한다.
     function buildRace(entries) {
       return entries.map(entry => {
         const element = document.createElement("li");
