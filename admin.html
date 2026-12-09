@@ -78,7 +78,6 @@
       width: min(100%, 48rem); margin: 1.4rem 0;
     }
     #podium[data-rank="2"] { --medal-color: #e6efff; }
-    #podium[data-rank="3"] { --medal-color: #ffc694; }
     #ceremony .rank-card {
       display: grid; justify-items: center; align-content: center; gap: 0.6rem;
       width: 100%; min-height: clamp(14rem, 50dvh, 26rem); margin: 0;
@@ -445,28 +444,27 @@
     });
 
     /* ---------- 결과 발표 ---------- */
-    const medals = { 1: "🥇", 2: "🥈", 3: "🥉" };
+    const medals = { 1: "🥇", 2: "🥈" };
     const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
     let ceremonyAwards = [];
     let awardIndex = 0;
     let soundOn = true;
 
-    function buildPodium(teams, counts) {
+    function buildFinalAwards(teams, counts) {
       const standings = [...teams].map(([id, name]) => ({ name, points: counts.get(id) }))
         .filter(entry => entry.points > 0)
         .sort((first, second) => second.points - first.points);
-      const awards = [];
-      for (const [index, { name, points }] of standings.entries()) {
-        const last = awards.at(-1);
-        if (last?.points === points) {
-          last.names.push(name);
-        } else {
-          const rank = index + 1;
-          if (rank > 3) break;
-          awards.push({ rank, points, names: [name] });
-        }
-      }
-      return awards.reverse();
+      if (!standings.length) return [];
+
+      const leaders = standings.filter(entry => entry.points === standings[0].points);
+      const runnerUpPoints = standings[1]?.points;
+      const runnersUp = leaders.length === 1 && runnerUpPoints !== undefined
+        ? standings.filter(entry => entry.points === runnerUpPoints)
+        : [];
+      return [
+        { rank: 2, names: runnersUp.map(entry => entry.name) },
+        { rank: 1, names: leaders.map(entry => entry.name) }
+      ];
     }
 
     // --- 소리 (Web Audio로 직접 합성, 외부 파일 없음) ---
@@ -642,7 +640,7 @@
     rankCard.addEventListener("click", () => {
       const { rank, names } = ceremonyAwards[awardIndex];
       winnerRank.textContent = medals[rank] + " " + (names.length > 1 ? "공동 " : "") + rank + "등";
-      winnerName.textContent = names.join(" · ") + "입니다!";
+      winnerName.textContent = names.length ? names.join(" · ") + "입니다!" : "2등 수상자 없음";
       rankCard.hidden = true;
       winnerCard.hidden = false;
       const isLast = awardIndex === ceremonyAwards.length - 1;
@@ -650,6 +648,7 @@
       replay.hidden = !isLast;
       winnerCard.focus();
 
+      if (!names.length) return;
       if (rank === 1) playFanfare();
       else playBoom();
       if (motionPreference.matches) return;
@@ -662,7 +661,7 @@
     });
     showResults.addEventListener("click", () => {
       if (!latestResults?.ballots) return;
-      ceremonyAwards = buildPodium(teams, latestResults.counts);
+      ceremonyAwards = buildFinalAwards(teams, latestResults.counts);
       if (!ceremonyAwards.length) return;
       awardIndex = 0;
       ceremony.showModal();
