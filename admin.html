@@ -87,12 +87,30 @@
       box-shadow: 0 1.25rem 3rem #0008;
     }
     #rank-card:hover { box-shadow: 0 0 2rem color-mix(in srgb, var(--medal-color) 35%, transparent); }
-    #rank-question, #winner-name {
+    #rank-card[aria-busy="true"] {
+      position: relative; isolation: isolate; overflow: hidden; cursor: wait;
+      box-shadow: 0 0 2.5rem color-mix(in srgb, var(--medal-color) 48%, transparent);
+    }
+    #rank-card[aria-busy="true"]::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(110deg, transparent 25%, #fff2 48%, transparent 70%);
+      animation: suspense-sweep 850ms ease-in-out infinite;
+    }
+    @keyframes suspense-sweep {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(100%); }
+    }
+    #rank-question { color: var(--medal-color); }
+    #rank-question, .winner-name {
       font-size: clamp(2rem, 7.5vw, 4.75rem); font-weight: 800; line-height: 1.2;
       overflow-wrap: anywhere; margin: 0;
     }
-    #rank-question, #winner-rank { color: var(--medal-color); }
-    #winner-rank { margin: 0; font-size: clamp(1.25rem, 4vw, 2rem); }
+    #winner-list { display: grid; width: 100%; gap: 1.2rem; margin: 0; padding: 0; list-style: none; }
+    .winner-entry { display: grid; gap: 0.65rem; }
+    .winner-song {
+      margin: 0; color: #e5e6ff; font-size: clamp(1.15rem, 4vw, 2.1rem);
+      font-weight: 500; overflow-wrap: anywhere;
+    }
     .card-instruction { color: #e5e6ff; font-size: clamp(1rem, 3vw, 1.25rem); }
     #winner-card { animation: reveal-winner 600ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
     @keyframes reveal-winner {
@@ -105,6 +123,7 @@
     #ceremony :focus-visible { outline: 2px solid #ffe58a; outline-offset: 3px; }
     @media (prefers-reduced-motion: reduce) {
       .spotlights::before, .spotlights::after, #winner-card { animation: none; }
+      #rank-card[aria-busy="true"]::after { display: none; }
     }
   </style>
 </head>
@@ -160,11 +179,10 @@
       <div id="podium">
         <button class="rank-card" id="rank-card" type="button" aria-labelledby="rank-question" aria-describedby="rank-instruction">
           <span id="rank-question"></span>
-          <span class="card-instruction" id="rank-instruction">눌러서 공개</span>
+          <span class="card-instruction" id="rank-instruction" aria-live="polite">눌러서 공개</span>
         </button>
-        <section class="rank-card" id="winner-card" aria-labelledby="winner-rank winner-name" tabindex="-1" hidden>
-          <h3 id="winner-rank"></h3>
-          <p id="winner-name"></p>
+        <section class="rank-card" id="winner-card" aria-labelledby="winner-list" tabindex="-1" hidden>
+          <ul id="winner-list"></ul>
         </section>
       </div>
       <div class="ceremony-actions">
@@ -236,8 +254,8 @@
     const rankCard = document.querySelector("#rank-card");
     const rankQuestion = document.querySelector("#rank-question");
     const winnerCard = document.querySelector("#winner-card");
-    const winnerRank = document.querySelector("#winner-rank");
-    const winnerName = document.querySelector("#winner-name");
+    const rankInstruction = document.querySelector("#rank-instruction");
+    const winnerList = document.querySelector("#winner-list");
     const nextRank = document.querySelector("#next-rank");
     const soundToggle = document.querySelector("#sound-toggle");
     const replay = document.querySelector("#replay");
@@ -444,14 +462,14 @@
     });
 
     /* ---------- 결과 발표 ---------- */
-    const medals = { 1: "🥇", 2: "🥈" };
     const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
     let ceremonyAwards = [];
     let awardIndex = 0;
+    let revealTimer;
     let soundOn = true;
 
-    function buildFinalAwards(teams, counts) {
-      const standings = [...teams].map(([id, name]) => ({ name, points: counts.get(id) }))
+    function buildSongAwards(contestants, counts) {
+      const standings = contestants.map(([id, name, song]) => ({ name, song, points: counts.get(id) }))
         .filter(entry => entry.points > 0)
         .sort((first, second) => second.points - first.points);
       if (!standings.length) return [];
@@ -462,8 +480,8 @@
         ? standings.filter(entry => entry.points === runnerUpPoints)
         : [];
       return [
-        { rank: 2, names: runnersUp.map(entry => entry.name) },
-        { rank: 1, names: leaders.map(entry => entry.name) }
+        { rank: 2, winners: runnersUp },
+        { rank: 1, winners: leaders }
       ];
     }
 
@@ -628,8 +646,10 @@
       stopConfetti();
       podium.dataset.rank = String(rank);
       rankQuestion.textContent = rank + "등은?";
-      winnerRank.textContent = "";
-      winnerName.textContent = "";
+      rankCard.removeAttribute("aria-busy");
+      rankCard.removeAttribute("aria-disabled");
+      rankInstruction.textContent = "눌러서 공개";
+      winnerList.replaceChildren();
       winnerCard.hidden = true;
       nextRank.hidden = true;
       replay.hidden = true;
@@ -637,23 +657,49 @@
       rankCard.focus();
     }
 
-    rankCard.addEventListener("click", () => {
-      const { rank, names } = ceremonyAwards[awardIndex];
-      winnerRank.textContent = medals[rank] + " " + (names.length > 1 ? "공동 " : "") + rank + "등";
-      winnerName.textContent = names.length ? names.join(" · ") + "입니다!" : "2등 수상자 없음";
+    function revealAward() {
+      const { rank, winners } = ceremonyAwards[awardIndex];
+      const entries = winners.length ? winners : [{ name: "2등 수상자 없음" }];
+      winnerList.replaceChildren(...entries.map(({ name, song }) => {
+        const entry = document.createElement("li");
+        entry.className = "winner-entry";
+        const winnerName = document.createElement("p");
+        winnerName.className = "winner-name";
+        winnerName.textContent = name;
+        entry.append(winnerName);
+        if (song) {
+          const winnerSong = document.createElement("p");
+          winnerSong.className = "winner-song";
+          winnerSong.textContent = song;
+          entry.append(winnerSong);
+        }
+        return entry;
+      }));
       rankCard.hidden = true;
+      rankCard.removeAttribute("aria-busy");
       winnerCard.hidden = false;
       const isLast = awardIndex === ceremonyAwards.length - 1;
       nextRank.hidden = isLast;
       replay.hidden = !isLast;
       winnerCard.focus();
 
-      if (!names.length) return;
+      if (!winners.length) return;
       if (rank === 1) playFanfare();
       else playBoom();
       if (motionPreference.matches) return;
       burstFrom(winnerCard, rank === 1 ? 120 : 55, rank === 1 ? 1.2 : 0.9);
       if (rank === 1) rain(3500);
+    }
+
+    rankCard.addEventListener("click", () => {
+      if (rankCard.hidden || revealTimer !== undefined) return;
+      rankCard.setAttribute("aria-busy", "true");
+      rankCard.setAttribute("aria-disabled", "true");
+      rankInstruction.textContent = "공개 중…";
+      revealTimer = setTimeout(() => {
+        revealTimer = undefined;
+        if (ceremony.open) revealAward();
+      }, 1500);
     });
     nextRank.addEventListener("click", () => {
       awardIndex += 1;
@@ -661,7 +707,7 @@
     });
     showResults.addEventListener("click", () => {
       if (!latestResults?.ballots) return;
-      ceremonyAwards = buildFinalAwards(teams, latestResults.counts);
+      ceremonyAwards = buildSongAwards(contestants, latestResults.counts);
       if (!ceremonyAwards.length) return;
       awardIndex = 0;
       ceremony.showModal();
@@ -677,7 +723,11 @@
       showRankCard();
     });
     document.querySelector("#close-ceremony").addEventListener("click", () => ceremony.close());
-    ceremony.addEventListener("close", stopConfetti);
+    ceremony.addEventListener("close", () => {
+      clearTimeout(revealTimer);
+      revealTimer = undefined;
+      stopConfetti();
+    });
     soundToggle.addEventListener("click", () => {
       soundOn = !soundOn;
       soundToggle.setAttribute("aria-pressed", String(soundOn));
