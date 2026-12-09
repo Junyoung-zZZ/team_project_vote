@@ -75,7 +75,7 @@
     #podium {
       --medal-color: #ffe294;
       display: grid; place-items: center; flex: 1;
-      width: min(100%, 48rem); margin: 1.4rem 0;
+      width: min(100%, 56rem); margin: 1.4rem 0;
     }
     #podium[data-rank="2"] { --medal-color: #e6efff; }
     #ceremony .rank-card {
@@ -88,42 +88,36 @@
     }
     #rank-card:hover { box-shadow: 0 0 2rem color-mix(in srgb, var(--medal-color) 35%, transparent); }
     #rank-card[aria-busy="true"] {
-      position: relative; isolation: isolate; overflow: hidden; cursor: wait;
-      box-shadow: 0 0 2.5rem color-mix(in srgb, var(--medal-color) 48%, transparent);
+      cursor: wait;
+      animation: rank-fade-out 950ms ease-in both;
     }
-    #rank-card[aria-busy="true"]::after {
-      content: ""; position: absolute; inset: 0; pointer-events: none;
-      background: linear-gradient(110deg, transparent 25%, #fff2 48%, transparent 70%);
-      animation: suspense-sweep 850ms ease-in-out infinite;
-    }
-    @keyframes suspense-sweep {
-      from { transform: translateX(-100%); }
-      to { transform: translateX(100%); }
+    @keyframes rank-fade-out {
+      from { opacity: 1; }
+      to { opacity: 0; }
     }
     #rank-question { color: var(--medal-color); }
     #rank-question, .winner-name {
       font-size: clamp(2rem, 7.5vw, 4.75rem); font-weight: 800; line-height: 1.2;
       overflow-wrap: anywhere; margin: 0;
     }
-    #winner-list { display: grid; width: 100%; gap: 1.2rem; margin: 0; padding: 0; list-style: none; }
+    #winner-list { display: grid; container-type: inline-size; width: 100%; gap: 1.2rem; margin: 0; padding: 0; list-style: none; }
     .winner-entry { display: grid; gap: 0.65rem; }
     .winner-song {
-      margin: 0; color: #e5e6ff; font-size: clamp(1.15rem, 4vw, 2.1rem);
-      font-weight: 500; overflow-wrap: anywhere;
+      margin: 0; color: #e5e6ff; font-size: clamp(0.8rem, 4.6cqi, 2.1rem);
+      font-weight: 500; word-break: keep-all; overflow-wrap: anywhere;
     }
     .card-instruction { color: #e5e6ff; font-size: clamp(1rem, 3vw, 1.25rem); }
-    #winner-card { animation: reveal-winner 600ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
-    @keyframes reveal-winner {
-      from { opacity: 0; transform: perspective(850px) rotateY(-38deg) scale(0.93); }
-      to { opacity: 1; transform: perspective(850px) rotateY(0) scale(1); }
+    #winner-card { animation: winner-fade-in 520ms ease-out both; }
+    @keyframes winner-fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
     .ceremony-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; }
     .ceremony-actions button { border-color: rgba(255, 255, 255, 0.4); background: rgba(255, 255, 255, 0.12); }
     .ceremony-actions button:hover { background: rgba(255, 255, 255, 0.22); }
     #ceremony :focus-visible { outline: 2px solid #ffe58a; outline-offset: 3px; }
     @media (prefers-reduced-motion: reduce) {
-      .spotlights::before, .spotlights::after, #winner-card { animation: none; }
-      #rank-card[aria-busy="true"]::after { display: none; }
+      .spotlights::before, .spotlights::after { animation: none; }
     }
   </style>
 </head>
